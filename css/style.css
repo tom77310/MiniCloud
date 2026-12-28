@@ -285,3 +285,111 @@ footer {
     flex: 1;
   }
 }
+
+/* Icônes des types de fichiers */
+
+.file-type-icon {
+  width: 48px;
+  height: 54px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.3px;
+  background: #334155;
+  color: #e2e8f0;
+}
+
+.file-type-icon.pdf {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+.file-type-icon.word {
+  background: #1e40af;
+  color: #bfdbfe;
+}
+
+.file-type-icon.excel {
+  background: #14532d;
+  color: #bbf7d0;
+}
+
+.file-type-icon.powerpoint {
+  background: #9a3412;
+  color: #fed7aa;
+}
+
+.file-type-icon.image {
+  background: #5b21b6;
+  color: #ddd6fe;
+}
+
+.file-type-icon.video {
+  background: #831843;
+  color: #fbcfe8;
+}
+
+.file-type-icon.audio {
+  background: #065f46;
+  color: #a7f3d0;
+}
+
+.file-type-icon.archive {
+  background: #854d0e;
+  color: #fef08a;
+}
+
+.file-type-icon.text {
+  background: #334155;
+  color: #cbd5e1;
+}
+
+.file-type-icon.code {
+  background: #164e63;
+  color: #a5f3fc;
+}
+
+.file-type-icon.other {
+  background: #374151;
+  color: #d1d5db;
+}
+
+/* Actions des fichiers et dossiers */
+
+.file-actions {
+  flex-wrap: wrap;
+}
+
+.file-actions button {
+  font-size: 12px;
+}
+
+.file-item {
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.folder-item {
+  cursor: pointer;
+}
+
+.folder-item:hover {
+  background: #263449;
+  border-color: #3b82f6;
+}
+
+@media (max-width: 600px) {
+  .file-type-icon {
+    width: 42px;
+    height: 48px;
+  }
+
+  .file-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+  }
+}
