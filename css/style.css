@@ -227,3 +227,61 @@ footer {
     flex: 1;
   }
 }
+
+/* Gestion des dossiers */
+
+.folder-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+  color: #94a3b8;
+}
+
+.breadcrumbs button {
+  background: transparent;
+  color: #60a5fa;
+  padding: 5px;
+  font-weight: normal;
+}
+
+.breadcrumbs button:hover {
+  background: #1e293b;
+}
+
+.folder-item {
+  cursor: pointer;
+}
+
+.folder-item:hover {
+  border-color: #3b82f6;
+  background: #263449;
+}
+
+.folder-icon {
+  font-size: 25px;
+  color: #60a5fa;
+}
+
+@media (max-width: 600px) {
+  .files-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .folder-actions {
+    width: 100%;
+  }
+
+  .folder-actions button {
+    flex: 1;
+  }
+}

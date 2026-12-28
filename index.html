@@ -49,10 +49,23 @@
         <p id="uploadMessage" class="message"></p>
       </div>
 
-      <div class="files-header">
-        <h2>Mes fichiers</h2>
-        <button id="refreshBtn" class="secondary">Actualiser</button>
-      </div>
+      
+<div class="files-header">
+  <h2 id="folderTitle">Mes fichiers</h2>
+
+  <div class="folder-actions">
+    <button id="createFolderBtn" class="secondary">
+      + Nouveau dossier
+    </button>
+
+    <button id="refreshBtn" class="secondary">
+      Actualiser
+    </button>
+  </div>
+</div>
+
+<div id="breadcrumbs" class="breadcrumbs"></div>
+
 
       <div id="fileList" class="file-list">
         <p>Chargement des fichiers...</p>
