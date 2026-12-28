@@ -1,34 +1,57 @@
 
 const BUCKET = "fichiers";
+const ACTIVITY_TABLE = "file_activity";
 
 const loginSection = document.getElementById("loginSection");
 const cloudSection = document.getElementById("cloudSection");
 const logoutBtn = document.getElementById("logoutBtn");
-
 const loginForm = document.getElementById("loginForm");
 const loginMessage = document.getElementById("loginMessage");
-
 const fileInput = document.getElementById("fileInput");
 const selectBtn = document.getElementById("selectBtn");
 const uploadMessage = document.getElementById("uploadMessage");
 const fileList = document.getElementById("fileList");
 const refreshBtn = document.getElementById("refreshBtn");
-
 const createFolderBtn = document.getElementById("createFolderBtn");
 const breadcrumbs = document.getElementById("breadcrumbs");
 const folderTitle = document.getElementById("folderTitle");
 
+const selectAll = document.getElementById("selectAll");
+const selectionCount = document.getElementById("selectionCount");
+const bulkMoveBtn = document.getElementById("bulkMoveBtn");
+const bulkDeleteBtn = document.getElementById("bulkDeleteBtn");
+const bulkDownloadBtn = document.getElementById("bulkDownloadBtn");
+const sortSelect = document.getElementById("sortSelect");
+
+bulkDownloadBtn.addEventListener("click", downloadSelectedZip);
+
 let currentUser = null;
 let currentFolder = [];
 let busy = false;
+let selectedItems = new Map();
+let activityCache = new Map();
 
 function getCurrentPath() {
   return [currentUser.id, ...currentFolder].join("/");
 }
 
+function formatDate(value) {
+  if (!value) return "—";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  }).format(date);
+}
+
 function showCloud(user) {
   currentUser = user;
   currentFolder = [];
+  selectedItems.clear();
 
   loginSection.classList.add("hidden");
   cloudSection.classList.remove("hidden");
@@ -40,6 +63,7 @@ function showCloud(user) {
 function showLogin() {
   currentUser = null;
   currentFolder = [];
+  selectedItems.clear();
 
   loginSection.classList.remove("hidden");
   cloudSection.classList.add("hidden");
@@ -65,7 +89,6 @@ async function init() {
 
 loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-
   loginMessage.textContent = "Connexion en cours...";
 
   const email = document.getElementById("email").value;
@@ -106,6 +129,7 @@ function updateBreadcrumbs() {
 
   rootBtn.addEventListener("click", () => {
     currentFolder = [];
+    selectedItems.clear();
     loadFiles();
   });
 
@@ -121,6 +145,7 @@ function updateBreadcrumbs() {
 
     btn.addEventListener("click", () => {
       currentFolder = currentFolder.slice(0, index + 1);
+      selectedItems.clear();
       loadFiles();
     });
 
@@ -134,6 +159,7 @@ function updateBreadcrumbs() {
 
 function openFolder(name) {
   currentFolder.push(name);
+  selectedItems.clear();
   loadFiles();
 }
 
@@ -149,6 +175,14 @@ function validFolderName(name) {
     !/[<>:"|?*\u0000-\u001F]/.test(name) &&
     name.toLowerCase() !== ".keep"
   );
+}
+
+function sanitizeFileName(filename) {
+  return filename
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/_+/g, "_");
 }
 
 // LISTAGE PAGINÉ
@@ -171,18 +205,103 @@ async function listAll(path) {
     results = results.concat(data || []);
 
     if (!data || data.length < 1000) break;
-
     offset += 1000;
   }
 
   return results;
 }
 
+// ACTIVITÉ DES FICHIERS
+
+async function loadActivity() {
+  activityCache.clear();
+
+  const { data, error } = await client
+    .from(ACTIVITY_TABLE)
+    .select("*")
+    .eq("user_id", currentUser.id);
+
+  if (error) {
+    console.error("Chargement des dates impossible :", error.message);
+    return;
+  }
+
+  (data || []).forEach(row => {
+    activityCache.set(row.object_path, row);
+  });
+}
+
+async function saveActivity(path, values) {
+  const previous = activityCache.get(path) || {};
+
+  const row = {
+    user_id: currentUser.id,
+    object_path: path,
+    uploaded_at: values.uploaded_at || previous.uploaded_at || new Date().toISOString(),
+    modified_at: values.modified_at || previous.modified_at || new Date().toISOString(),
+    last_downloaded_at:
+      values.last_downloaded_at !== undefined
+        ? values.last_downloaded_at
+        : previous.last_downloaded_at || null
+  };
+
+  const { error } = await client
+    .from(ACTIVITY_TABLE)
+    .upsert(row, { onConflict: "user_id,object_path" });
+
+  if (error) {
+    console.error("Enregistrement des dates impossible :", error.message);
+    return false;
+  }
+
+  activityCache.set(path, row);
+  return true;
+}
+
+async function removeActivity(paths) {
+  if (!paths.length) return;
+
+  const { error } = await client
+    .from(ACTIVITY_TABLE)
+    .delete()
+    .eq("user_id", currentUser.id)
+    .in("object_path", paths);
+
+  if (error) {
+    console.error("Suppression des dates impossible :", error.message);
+  }
+
+  paths.forEach(path => activityCache.delete(path));
+}
+
+async function moveActivity(oldPath, newPath) {
+  const old = activityCache.get(oldPath);
+
+  if (old) {
+    await saveActivity(newPath, {
+      uploaded_at: old.uploaded_at,
+      modified_at: old.modified_at,
+      last_downloaded_at: old.last_downloaded_at
+    });
+  }
+
+  await removeActivity([oldPath]);
+}
+
+function getFileDates(file, path) {
+  const activity = activityCache.get(path);
+
+  return {
+    uploaded: activity?.uploaded_at || file.created_at || null,
+    modified: activity?.modified_at || file.updated_at || file.created_at || null,
+    downloaded: activity?.last_downloaded_at || null
+  };
+}
+
 // CRÉATION DE DOSSIER
 
 createFolderBtn.addEventListener("click", async () => {
   const name = prompt("Nom du nouveau dossier :");
-
   if (name === null) return;
 
   const folderName = name.trim();
@@ -198,11 +317,10 @@ createFolderBtn.addEventListener("click", async () => {
 
   const { error } = await client.storage
     .from(BUCKET)
-    .upload(
-      path,
-      new Blob([""], { type: "text/plain" }),
-      { contentType: "text/plain", upsert: false }
-    );
+    .upload(path, new Blob([""], { type: "text/plain" }), {
+      contentType: "text/plain",
+      upsert: false
+    });
 
   createFolderBtn.disabled = false;
 
@@ -222,10 +340,26 @@ async function getAllFolders(path = currentUser.id, result = []) {
   for (const item of items) {
     if (item.id === null) {
       const folderPath = `${path}/${item.name}`;
-
       result.push(folderPath);
-
       await getAllFolders(folderPath, result);
+    }
+  }
+
+  return result;
+}
+
+// COLLECTER TOUS LES OBJETS D'UN DOSSIER
+
+async function collectObjects(path, result = []) {
+  const items = await listAll(path);
+
+  for (const item of items) {
+    const itemPath = `${path}/${item.name}`;
+
+    if (item.id === null) {
+      await collectObjects(itemPath, result);
+    } else {
+      result.push(itemPath);
     }
   }
 
@@ -236,7 +370,6 @@ async function getAllFolders(path = currentUser.id, result = []) {
 
 async function renameFolder(oldName) {
   const newName = prompt("Nouveau nom du dossier :", oldName);
-
   if (newName === null) return;
 
   const name = newName.trim();
@@ -255,57 +388,34 @@ async function renameFolder(oldName) {
   const siblings = await listAll(parentPath);
 
   if (siblings.some(item => item.name === name)) {
-    alert("Un dossier portant ce nom existe déjà.");
+    alert("Un élément portant ce nom existe déjà.");
     return;
   }
 
-  const files = [];
-
-  async function collectFiles(path) {
-    const items = await listAll(path);
-
-    for (const item of items) {
-      const itemPath = `${path}/${item.name}`;
-
-      if (item.id === null) {
-        await collectFiles(itemPath);
-      } else {
-        files.push(itemPath);
-      }
-    }
-  }
-
   try {
-    await collectFiles(oldPath);
-
+    const files = await collectObjects(oldPath);
     const copied = [];
 
     for (const oldFile of files) {
       const newFile = newPath + oldFile.slice(oldPath.length);
 
-      const { error } = await client.storage
-        .from(BUCKET)
-        .copy(oldFile, newFile);
+      const { error } = await client.storage.from(BUCKET).copy(oldFile, newFile);
 
       if (error) {
-        // Nettoyage des copies déjà effectuées
         if (copied.length) {
           await client.storage.from(BUCKET).remove(copied);
         }
-
         throw error;
       }
 
       copied.push(newFile);
     }
 
-    // Supprimer les anciens fichiers seulement après copie
-    const { error } = await client.storage
-      .from(BUCKET)
-      .remove(files);
+    const { error } = await client.storage.from(BUCKET).remove(files);
+    if (error) throw error;
 
-    if (error) {
-      throw error;
+    for (let i = 0; i < files.length; i++) {
+      await moveActivity(files[i], copied[i]);
     }
 
     alert("Dossier renommé avec succès !");
@@ -315,34 +425,95 @@ async function renameFolder(oldName) {
     alert("Erreur de renommage : " + error.message);
   }
 }
+// RENOMMER UN FICHIER
+async function renameFile(path, oldName) {
+  let newName = prompt("Nouveau nom du fichier :", oldName);
 
-// SUPPRIMER UN DOSSIER VIDE
+  if (newName === null) return;
 
-async function deleteFolder(name) {
-  if (!confirm(
-    `Supprimer le dossier "${name}" ?\n\nSeuls les dossiers vides peuvent être supprimés.`
-  )) return;
+  newName = newName.trim();
 
-  const path = `${getCurrentPath()}/${name}`;
+  if (!newName || /[\/\\<>:"|?*\u0000-\u001F]/.test(newName)) {
+    alert("Nom de fichier invalide.");
+    return;
+  }
+
+  // Conserver l'extension si elle a été oubliée.
+  const oldExtension = oldName.includes(".")
+    ? oldName.slice(oldName.lastIndexOf("."))
+    : "";
+
+  if (
+    oldExtension &&
+    !newName.includes(".")
+  ) {
+    newName += oldExtension;
+  }
+
+  if (newName === oldName) return;
+
+  const parentPath = path.slice(0, path.lastIndexOf("/"));
+  const newPath = `${parentPath}/${crypto.randomUUID()}-${sanitizeFileName(newName)}`;
 
   try {
-    const items = await listAll(path);
+    const siblings = await listAll(parentPath);
 
-    const hasContent = items.some(item =>
-      item.id === null || item.name !== ".keep"
-    );
+    const existing = siblings.some(item => {
+      if (item.name === path.split("/").pop()) return false;
 
-    if (hasContent) {
-      alert("Ce dossier n'est pas vide. Supprime d'abord son contenu.");
+      const displayName = item.name.replace(/^[0-9a-f-]{36}-/i, "");
+      return displayName.toLowerCase() === newName.toLowerCase();
+    });
+
+    if (existing) {
+      alert("Un fichier portant déjà ce nom existe dans ce dossier.");
       return;
     }
 
-    const { error } = await client.storage
+    const { error: copyError } = await client.storage
       .from(BUCKET)
-      .remove([`${path}/.keep`]);
+      .copy(path, newPath);
 
-    if (error) throw error;
+    if (copyError) throw copyError;
 
+    const { error: removeError } = await client.storage
+      .from(BUCKET)
+      .remove([path]);
+
+    if (removeError) {
+      await client.storage.from(BUCKET).remove([newPath]);
+      throw removeError;
+    }
+
+    await moveActivity(path, newPath);
+
+    selectedItems.delete(path);
+
+    alert("Fichier renommé avec succès !");
+    await loadFiles();
+
+  } catch (error) {
+    alert("Erreur lors du renommage : " + error.message);
+  }
+}
+
+// SUPPRIMER UN DOSSIER
+
+async function deleteFolder(name) {
+  const path = `${getCurrentPath()}/${name}`;
+
+  if (!confirm(`Supprimer le dossier "${name}" et tout son contenu ?`)) return;
+
+  try {
+    const objects = await collectObjects(path);
+
+    for (let i = 0; i < objects.length; i += 100) {
+      const batch = objects.slice(i, i + 100);
+      const { error } = await client.storage.from(BUCKET).remove(batch);
+      if (error) throw error;
+    }
+
+    await removeActivity(objects);
     await loadFiles();
 
   } catch (error) {
@@ -350,17 +521,22 @@ async function deleteFolder(name) {
   }
 }
 
-// CHOISIR UN DOSSIER DE DESTINATION
+// DESTINATION
 
-async function chooseDestination() {
+async function chooseDestination(excludedPaths = []) {
   try {
     const folders = await getAllFolders();
 
+    const available = folders.filter(path =>
+      !excludedPaths.some(excluded =>
+        path === excluded || path.startsWith(excluded + "/")
+      )
+    );
+
     const options = ["0 - Mes fichiers"];
 
-    folders.forEach((path, index) => {
+    available.forEach((path, index) => {
       const relativePath = path.slice(currentUser.id.length + 1);
-
       options.push(`${index + 1} - ${relativePath}`);
     });
 
@@ -373,16 +549,12 @@ async function chooseDestination() {
 
     const index = Number(answer);
 
-    if (
-      !Number.isInteger(index) ||
-      index < 0 ||
-      index >= options.length
-    ) {
+    if (!Number.isInteger(index) || index < 0 || index >= options.length) {
       alert("Destination invalide.");
       return null;
     }
 
-    return index === 0 ? currentUser.id : folders[index - 1];
+    return index === 0 ? currentUser.id : available[index - 1];
 
   } catch (error) {
     alert("Impossible de récupérer les dossiers : " + error.message);
@@ -390,42 +562,181 @@ async function chooseDestination() {
   }
 }
 
-// DÉPLACER UN FICHIER
+// DÉPLACEMENT D'UN OU PLUSIEURS ÉLÉMENTS
 
-async function moveFile(path, filename) {
-  const destination = await chooseDestination();
+async function moveItems(items) {
+  if (!items.length) return;
 
+  const folderPaths = items
+    .filter(item => item.kind === "folder")
+    .map(item => item.path);
+
+  const destination = await chooseDestination(folderPaths);
   if (!destination) return;
 
-  const newPath = `${destination}/${filename}`;
+  const transfers = [];
 
-  if (newPath === path) return;
+  try {
+    for (const item of items) {
+      if (item.kind === "file") {
+        transfers.push({
+          oldPath: item.path,
+          newPath: `${destination}/${item.path.split("/").pop()}`
+        });
+      } else {
+        const objects = await collectObjects(item.path);
 
-  const { error: copyError } = await client.storage
-    .from(BUCKET)
-    .copy(path, newPath);
+        for (const oldPath of objects) {
+          transfers.push({
+            oldPath,
+            newPath: `${destination}/${item.name}${oldPath.slice(item.path.length)}`
+          });
+        }
+      }
+    }
 
-  if (copyError) {
-    alert("Erreur de déplacement : " + copyError.message);
-    return;
+    if (!transfers.length) {
+      alert("Aucun fichier à déplacer.");
+      return;
+    }
+
+    const newPaths = transfers.map(item => item.newPath);
+
+    if (new Set(newPaths).size !== newPaths.length) {
+      alert("Plusieurs éléments ont le même nom à destination.");
+      return;
+    }
+
+    const copied = [];
+
+    for (const transfer of transfers) {
+      const { error } = await client.storage
+        .from(BUCKET)
+        .copy(transfer.oldPath, transfer.newPath);
+
+      if (error) {
+        if (copied.length) {
+          await client.storage.from(BUCKET).remove(copied);
+        }
+        throw error;
+      }
+
+      copied.push(transfer.newPath);
+    }
+
+    const oldPaths = transfers.map(item => item.oldPath);
+
+    for (let i = 0; i < oldPaths.length; i += 100) {
+      const batch = oldPaths.slice(i, i + 100);
+      const { error } = await client.storage.from(BUCKET).remove(batch);
+      if (error) {
+        alert("Les copies ont été créées, mais certains fichiers d'origine n'ont pas pu être supprimés. Vérifie les deux emplacements avant de recommencer.");
+        return;
+      }
+    }
+
+    for (const transfer of transfers) {
+      await moveActivity(transfer.oldPath, transfer.newPath);
+    }
+
+    selectedItems.clear();
+    await loadFiles();
+    alert("Déplacement terminé.");
+
+  } catch (error) {
+    alert("Erreur de déplacement : " + error.message);
   }
-
-  const { error: removeError } = await client.storage
-    .from(BUCKET)
-    .remove([path]);
-
-  if (removeError) {
-    alert(
-      "Le fichier a été copié, mais l'ancien fichier n'a pas pu être supprimé : " +
-      removeError.message
-    );
-    return;
-  }
-
-  await loadFiles();
 }
 
-// RECONNAISSANCE DES TYPES DE FICHIERS
+// SÉLECTION MULTIPLE
+
+function updateSelectionUI() {
+  const count = selectedItems.size;
+
+  selectionCount.textContent =
+    `${count} élément${count > 1 ? "s" : ""} sélectionné${count > 1 ? "s" : ""}`;
+
+bulkDownloadBtn.disabled = count === 0;
+bulkMoveBtn.disabled = count === 0;
+bulkDeleteBtn.disabled = count === 0;
+
+  const checkboxes = fileList.querySelectorAll(".item-checkbox");
+  const checked = [...checkboxes].filter(input => input.checked).length;
+
+  selectAll.checked = checkboxes.length > 0 && checked === checkboxes.length;
+  selectAll.indeterminate = checked > 0 && checked < checkboxes.length;
+}
+
+function toggleSelection(item, checked) {
+  if (checked) {
+    selectedItems.set(item.path, item);
+  } else {
+    selectedItems.delete(item.path);
+  }
+
+  updateSelectionUI();
+}
+
+selectAll.addEventListener("change", () => {
+  const checkboxes = fileList.querySelectorAll(".item-checkbox");
+
+  checkboxes.forEach(input => {
+    input.checked = selectAll.checked;
+
+    const item = JSON.parse(input.dataset.item);
+
+    if (selectAll.checked) {
+      selectedItems.set(item.path, item);
+    } else {
+      selectedItems.delete(item.path);
+    }
+  });
+
+  updateSelectionUI();
+});
+
+bulkMoveBtn.addEventListener("click", async () => {
+  const items = [...selectedItems.values()];
+  await moveItems(items);
+});
+
+bulkDeleteBtn.addEventListener("click", async () => {
+  const items = [...selectedItems.values()];
+  if (!items.length) return;
+
+  if (!confirm(`Supprimer définitivement les ${items.length} élément(s) sélectionné(s) et leur contenu ?`)) {
+    return;
+  }
+
+  try {
+    let objects = [];
+
+    for (const item of items) {
+      if (item.kind === "file") {
+        objects.push(item.path);
+      } else {
+        objects = objects.concat(await collectObjects(item.path));
+      }
+    }
+
+    objects = [...new Set(objects)];
+
+    for (let i = 0; i < objects.length; i += 100) {
+      const batch = objects.slice(i, i + 100);
+      const { error } = await client.storage.from(BUCKET).remove(batch);
+      if (error) throw error;
+    }
+
+    await removeActivity(objects);
+    selectedItems.clear();
+    await loadFiles();
+
+  } catch (error) {
+    alert("Erreur de suppression : " + error.message);
+  }
+});
+
+// RECONNAISSANCE DES TYPES
 
 function getFileType(filename) {
   const ext = filename.split(".").pop().toLowerCase();
@@ -435,16 +746,13 @@ function getFileType(filename) {
     doc: ["DOC", "word"],
     docx: ["DOC", "word"],
     odt: ["ODT", "word"],
-
     xls: ["XLS", "excel"],
     xlsx: ["XLS", "excel"],
     csv: ["CSV", "excel"],
     ods: ["ODS", "excel"],
-
     ppt: ["PPT", "powerpoint"],
     pptx: ["PPT", "powerpoint"],
     odp: ["ODP", "powerpoint"],
-
     jpg: ["IMG", "image"],
     jpeg: ["IMG", "image"],
     png: ["IMG", "image"],
@@ -452,25 +760,21 @@ function getFileType(filename) {
     webp: ["IMG", "image"],
     svg: ["IMG", "image"],
     heic: ["IMG", "image"],
-
     mp4: ["VID", "video"],
     mov: ["VID", "video"],
     avi: ["VID", "video"],
     mkv: ["VID", "video"],
     webm: ["VID", "video"],
-
     mp3: ["MP3", "audio"],
     wav: ["WAV", "audio"],
     flac: ["FLAC", "audio"],
     aac: ["AAC", "audio"],
     m4a: ["M4A", "audio"],
-
     zip: ["ZIP", "archive"],
     rar: ["RAR", "archive"],
     "7z": ["7Z", "archive"],
     tar: ["TAR", "archive"],
     gz: ["GZ", "archive"],
-
     txt: ["TXT", "text"],
     md: ["MD", "text"],
     json: ["JSON", "code"],
@@ -487,28 +791,44 @@ function getFileType(filename) {
 function formatSize(bytes) {
   if (bytes < 1024) return bytes + " o";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
-
   if (bytes < 1024 * 1024 * 1024) {
     return (bytes / (1024 * 1024)).toFixed(1) + " Mo";
   }
-
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " Go";
+}
+
+// ÉLÉMENTS DE SÉLECTION
+
+function createCheckbox(item) {
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "item-checkbox";
+  checkbox.dataset.item = JSON.stringify(item);
+  checkbox.checked = selectedItems.has(item.path);
+
+  checkbox.addEventListener("change", () => {
+    toggleSelection(item, checkbox.checked);
+  });
+
+  return checkbox;
 }
 
 // AFFICHAGE DES FICHIERS
 
 function createFileElement(file) {
   const path = `${getCurrentPath()}/${file.name}`;
-
-  const displayName = file.name.replace(
-    /^[0-9a-f-]{36}-/i,
-    ""
-  );
-
+  const displayName = file.name.replace(/^[0-9a-f-]{36}-/i, "");
   const [label, type] = getFileType(displayName);
+  const dates = getFileDates(file, path);
 
   const item = document.createElement("div");
   item.className = "file-item";
+
+  const selection = createCheckbox({
+    kind: "file",
+    path,
+    name: file.name
+  });
 
   const icon = document.createElement("div");
   icon.className = `file-type-icon ${type}`;
@@ -527,31 +847,54 @@ function createFileElement(file) {
 
   info.append(name, size);
 
+  const datesBox = document.createElement("div");
+  datesBox.className = "file-dates";
+
+  [
+    ["Transféré", dates.uploaded],
+    ["Modifié", dates.modified],
+    ["Téléchargé", dates.downloaded]
+  ].forEach(([labelText, value]) => {
+    const line = document.createElement("div");
+    line.className = "file-date-line";
+
+    const labelElement = document.createElement("span");
+    labelElement.textContent = labelText + " : ";
+
+    const valueElement = document.createElement("span");
+    valueElement.textContent = formatDate(value);
+
+    line.append(labelElement, valueElement);
+    datesBox.appendChild(line);
+  });
+
   const actions = document.createElement("div");
   actions.className = "file-actions";
 
   const downloadBtn = document.createElement("button");
   downloadBtn.textContent = "Télécharger";
-  downloadBtn.addEventListener("click", () => {
-    downloadFile(path, displayName);
-  });
+  downloadBtn.addEventListener("click", () => downloadFile(path, displayName));
 
   const moveBtn = document.createElement("button");
   moveBtn.textContent = "Déplacer";
   moveBtn.className = "secondary";
   moveBtn.addEventListener("click", () => {
-    moveFile(path, displayName);
+    moveItems([{ kind: "file", path, name: file.name }]);
   });
+  const renameBtn = document.createElement("button");
+renameBtn.textContent = "Renommer";
+renameBtn.className = "secondary";
+renameBtn.addEventListener("click", () => {
+  renameFile(path, displayName);
+});
 
   const deleteBtn = document.createElement("button");
   deleteBtn.textContent = "Supprimer";
   deleteBtn.className = "delete-btn";
-  deleteBtn.addEventListener("click", () => {
-    deleteFile(path);
-  });
+  deleteBtn.addEventListener("click", () => deleteFile(path));
 
-  actions.append(downloadBtn, moveBtn, deleteBtn);
-  item.append(icon, info, actions);
+actions.append(downloadBtn, renameBtn, moveBtn, deleteBtn);
+  item.append(selection, icon, info, datesBox, actions);
 
   return item;
 }
@@ -559,8 +902,16 @@ function createFileElement(file) {
 // AFFICHAGE DES DOSSIERS
 
 function createFolderElement(folder) {
+  const path = `${getCurrentPath()}/${folder.name}`;
+
   const item = document.createElement("div");
   item.className = "file-item folder-item";
+
+  const selection = createCheckbox({
+    kind: "folder",
+    path,
+    name: folder.name
+  });
 
   const icon = document.createElement("div");
   icon.className = "folder-icon";
@@ -584,36 +935,78 @@ function createFolderElement(folder) {
 
   const openBtn = document.createElement("button");
   openBtn.textContent = "Ouvrir";
-  openBtn.addEventListener("click", () => {
-    openFolder(folder.name);
-  });
+  openBtn.addEventListener("click", () => openFolder(folder.name));
 
   const renameBtn = document.createElement("button");
   renameBtn.textContent = "Renommer";
   renameBtn.className = "secondary";
-  renameBtn.addEventListener("click", () => {
-    renameFolder(folder.name);
-  });
+  renameBtn.addEventListener("click", () => renameFolder(folder.name));
 
   const deleteBtn = document.createElement("button");
   deleteBtn.textContent = "Supprimer";
   deleteBtn.className = "delete-btn";
-  deleteBtn.addEventListener("click", () => {
-    deleteFolder(folder.name);
-  });
+  deleteBtn.addEventListener("click", () => deleteFolder(folder.name));
 
   actions.append(openBtn, renameBtn, deleteBtn);
+  item.append(selection, icon, info, actions);
 
-  item.append(icon, info, actions);
-
-  item.addEventListener("dblclick", () => {
+  item.addEventListener("dblclick", (event) => {
+    if (event.target.closest("button, input")) return;
     openFolder(folder.name);
   });
 
   return item;
 }
 
-// CHARGER LE CONTENU DU DOSSIER
+// TRI
+
+function sortItems(folders, files) {
+  const [field, direction] = sortSelect.value.split("-");
+  const multiplier = direction === "asc" ? 1 : -1;
+
+  folders.sort((a, b) =>
+    a.name.localeCompare(b.name, "fr", { sensitivity: "base" })
+  );
+
+  files.sort((a, b) => {
+    const pathA = `${getCurrentPath()}/${a.name}`;
+    const pathB = `${getCurrentPath()}/${b.name}`;
+
+    let valueA;
+    let valueB;
+
+    if (field === "name") {
+      valueA = a.name.replace(/^[0-9a-f-]{36}-/i, "").toLowerCase();
+      valueB = b.name.replace(/^[0-9a-f-]{36}-/i, "").toLowerCase();
+      return valueA.localeCompare(valueB, "fr") * multiplier;
+    }
+
+    const datesA = getFileDates(a, pathA);
+    const datesB = getFileDates(b, pathB);
+
+    if (field === "uploaded") {
+      valueA = datesA.uploaded;
+      valueB = datesB.uploaded;
+    } else if (field === "modified") {
+      valueA = datesA.modified;
+      valueB = datesB.modified;
+    } else {
+      valueA = datesA.downloaded;
+      valueB = datesB.downloaded;
+    }
+
+    const timeA = valueA ? new Date(valueA).getTime() : 0;
+    const timeB = valueB ? new Date(valueB).getTime() : 0;
+
+    return (timeA - timeB) * multiplier;
+  });
+
+  return { folders, files };
+}
+
+sortSelect.addEventListener("change", loadFiles);
+
+// CHARGER LE CONTENU
 
 async function loadFiles() {
   if (!currentUser) return;
@@ -622,27 +1015,32 @@ async function loadFiles() {
   updateBreadcrumbs();
 
   try {
+    await loadActivity();
+
     const data = await listAll(getCurrentPath());
 
     fileList.replaceChildren();
 
     const folders = data.filter(item => item.id === null);
-
-    const files = data.filter(
-      item => item.id !== null && item.name !== ".keep"
+    const files = data.filter(item =>
+      item.id !== null && item.name !== ".keep"
     );
 
-    folders.forEach(folder => {
+    const sorted = sortItems(folders, files);
+
+    sorted.folders.forEach(folder => {
       fileList.appendChild(createFolderElement(folder));
     });
 
-    files.forEach(file => {
+    sorted.files.forEach(file => {
       fileList.appendChild(createFileElement(file));
     });
 
     if (!folders.length && !files.length) {
       fileList.textContent = "Ce dossier est vide.";
     }
+
+    updateSelectionUI();
 
   } catch (error) {
     fileList.textContent = "Erreur : " + error.message;
@@ -651,9 +1049,7 @@ async function loadFiles() {
 
 // ENVOI DE FICHIERS
 
-selectBtn.addEventListener("click", () => {
-  fileInput.click();
-});
+selectBtn.addEventListener("click", () => fileInput.click());
 
 fileInput.addEventListener("change", async () => {
   const files = Array.from(fileInput.files);
@@ -666,10 +1062,8 @@ fileInput.addEventListener("change", async () => {
   for (const file of files) {
     uploadMessage.textContent = "Envoi de " + file.name + "...";
 
-    const safeName = file.name.replace(/[\\/]/g, "_");
-
-    const path =
-      `${getCurrentPath()}/${crypto.randomUUID()}-${safeName}`;
+    const safeName = sanitizeFileName(file.name);
+    const path = `${getCurrentPath()}/${crypto.randomUUID()}-${safeName}`;
 
     const { error } = await client.storage
       .from(BUCKET)
@@ -684,6 +1078,12 @@ fileInput.addEventListener("change", async () => {
       fileInput.value = "";
       return;
     }
+
+    await saveActivity(path, {
+      uploaded_at: new Date().toISOString(),
+      modified_at: new Date().toISOString(),
+      last_downloaded_at: null
+    });
   }
 
   uploadMessage.textContent = "Tous les fichiers ont été envoyés !";
@@ -707,6 +1107,15 @@ async function downloadFile(path, filename) {
     return;
   }
 
+  const now = new Date().toISOString();
+  const previous = activityCache.get(path);
+
+  await saveActivity(path, {
+    uploaded_at: previous?.uploaded_at,
+    modified_at: previous?.modified_at,
+    last_downloaded_at: now
+  });
+
   const url = URL.createObjectURL(data);
   const link = document.createElement("a");
 
@@ -717,6 +1126,111 @@ async function downloadFile(path, filename) {
   link.remove();
 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  await loadFiles();
+}
+// TÉLÉCHARGEMENT MULTIPLE EN ZIP
+
+async function downloadSelectedZip() {
+  const items = [...selectedItems.values()];
+
+  if (!items.length) return;
+
+  if (typeof JSZip === "undefined") {
+    alert("La bibliothèque ZIP n'a pas pu être chargée. Vérifie ta connexion Internet.");
+    return;
+  }
+
+  bulkDownloadBtn.disabled = true;
+  bulkDownloadBtn.textContent = "Préparation du ZIP...";
+
+  try {
+    const zip = new JSZip();
+    const filesToDownload = [];
+
+    for (const item of items) {
+      if (item.kind === "file") {
+        filesToDownload.push({
+          path: item.path,
+          zipName: item.name.replace(/^[0-9a-f-]{36}-/i, "")
+        });
+
+      } else {
+        const objects = await collectObjects(item.path);
+
+        for (const path of objects) {
+          // Ne pas inclure les fichiers techniques .keep.
+          if (path.split("/").pop() === ".keep") continue;
+
+          const relativePath = path.slice(item.path.length + 1);
+
+          filesToDownload.push({
+            path,
+            zipName: `${item.name}/${relativePath}`
+          });
+        }
+      }
+    }
+
+    if (!filesToDownload.length) {
+      alert("Aucun fichier à télécharger dans la sélection.");
+      return;
+    }
+
+    for (let i = 0; i < filesToDownload.length; i++) {
+      const file = filesToDownload[i];
+
+      bulkDownloadBtn.textContent =
+        `Téléchargement ${i + 1}/${filesToDownload.length}...`;
+
+      const { data, error } = await client.storage
+        .from(BUCKET)
+        .download(file.path);
+
+      if (error) throw error;
+
+      zip.file(file.zipName, data);
+
+      const previous = activityCache.get(file.path);
+
+      await saveActivity(file.path, {
+        uploaded_at: previous?.uploaded_at,
+        modified_at: previous?.modified_at,
+        last_downloaded_at: new Date().toISOString()
+      });
+    }
+
+    bulkDownloadBtn.textContent = "Création du ZIP...";
+
+    const blob = await zip.generateAsync({
+      type: "blob",
+      compression: "DEFLATE",
+      compressionOptions: {
+        level: 5
+      }
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `MiniCloud_${new Date().toISOString().slice(0, 10)}.zip`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+    await loadFiles();
+
+  } catch (error) {
+    alert("Erreur lors de la création du ZIP : " + error.message);
+
+  } finally {
+    bulkDownloadBtn.disabled = selectedItems.size === 0;
+    bulkDownloadBtn.textContent = "Télécharger la sélection (ZIP)";
+  }
 }
 
 // SUPPRESSION D'UN FICHIER
@@ -724,15 +1238,15 @@ async function downloadFile(path, filename) {
 async function deleteFile(path) {
   if (!confirm("Veux-tu vraiment supprimer ce fichier ?")) return;
 
-  const { error } = await client.storage
-    .from(BUCKET)
-    .remove([path]);
+  const { error } = await client.storage.from(BUCKET).remove([path]);
 
   if (error) {
     alert("Erreur : " + error.message);
     return;
   }
 
+  await removeActivity([path]);
+  selectedItems.delete(path);
   await loadFiles();
 }
 
@@ -742,7 +1256,7 @@ refreshBtn.addEventListener("click", loadFiles);
 
 // AUTHENTIFICATION
 
-client.auth.onAuthStateChange((event, session) => {
+client.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_OUT") {
     showLogin();
   }

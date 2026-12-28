@@ -1,85 +1,120 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MiniCloud</title>
-  <link rel="stylesheet" href="css/style.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-</head>
-<body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MiniCloud</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="logo">☁ MiniCloud</div>
+      <button id="logoutBtn" class="secondary hidden">Déconnexion</button>
+    </header>
 
-  <header>
-    <div class="logo">☁ MiniCloud</div>
-    <button id="logoutBtn" class="secondary hidden">Déconnexion</button>
-  </header>
+    <main>
+      <section id="loginSection" class="login-card">
+        <h1>Bienvenue sur MiniCloud</h1>
+        <p>Connecte-toi pour accéder à tes fichiers.</p>
+        <form id="loginForm">
+          <input
+            type="email"
+            id="email"
+            placeholder="Adresse e-mail"
+            required
+          />
+          <input
+            type="password"
+            id="password"
+            placeholder="Mot de passe"
+            required
+          />
+          <button type="submit">Se connecter</button>
+        </form>
+        <p id="loginMessage" class="message"></p>
+      </section>
 
-  <main>
-    <!-- Connexion -->
-    <section id="loginSection" class="login-card">
-      <h1>Bienvenue sur MiniCloud</h1>
-      <p>Connecte-toi pour accéder à tes fichiers.</p>
+      <section id="cloudSection" class="hidden">
+        <div class="welcome">
+          <h1>Mes fichiers</h1>
+          <p>Retrouve tes documents depuis tous tes appareils.</p>
+        </div>
 
-      <form id="loginForm">
-        <input type="email" id="email" placeholder="Adresse e-mail" required>
-        <input type="password" id="password" placeholder="Mot de passe" required>
-        <button type="submit">Se connecter</button>
-      </form>
+        <div class="upload-zone">
+          <div class="upload-icon">☁</div>
+          <h2>Ajouter des fichiers</h2>
+          <p>Sélectionne les fichiers à envoyer sur ton cloud.</p>
+          <input type="file" id="fileInput" multiple hidden />
+          <button id="selectBtn">Choisir des fichiers</button>
+          <p id="uploadMessage" class="message"></p>
+        </div>
 
-      <p id="loginMessage" class="message"></p>
-    </section>
+        <div class="files-header">
+          <h2 id="folderTitle">Mes fichiers</h2>
+          <div class="folder-actions">
+            <button id="createFolderBtn" class="secondary">
+              + Nouveau dossier
+            </button>
+            <button id="refreshBtn" class="secondary">Actualiser</button>
+          </div>
+        </div>
 
-    <!-- Espace fichiers -->
-    <section id="cloudSection" class="hidden">
+        <div id="breadcrumbs" class="breadcrumbs"></div>
 
-      <div class="welcome">
-        <h1>Mes fichiers</h1>
-        <p>Retrouve tes documents depuis tous tes appareils.</p>
-      </div>
+        <div class="file-toolbar">
+          <label class="select-all-label">
+            <input type="checkbox" id="selectAll" />
+            Tout sélectionner
+          </label>
 
-      <div class="upload-zone">
-        <div class="upload-icon">☁</div>
-        <h2>Ajouter des fichiers</h2>
-        <p>Sélectionne les fichiers à envoyer sur ton cloud.</p>
+          <span id="selectionCount">0 élément sélectionné</span>
 
-        <input type="file" id="fileInput" multiple hidden>
-        <button id="selectBtn">Choisir des fichiers</button>
+          <div class="bulk-actions">
+            <button id="bulkDownloadBtn" class="secondary" disabled>
+              Télécharger la sélection (ZIP)
+            </button>
+            <button id="bulkMoveBtn" class="secondary" disabled>
+              Déplacer
+            </button>
+            <button id="bulkDeleteBtn" class="delete-btn" disabled>
+              Supprimer
+            </button>
+          </div>
+        </div>
 
-        <p id="uploadMessage" class="message"></p>
-      </div>
+        <div class="sort-toolbar">
+          <label for="sortSelect">Trier par :</label>
+          <select id="sortSelect">
+            <option value="name-asc">Nom (A → Z)</option>
+            <option value="name-desc">Nom (Z → A)</option>
+            <option value="uploaded-desc">Date de transfert (récent)</option>
+            <option value="uploaded-asc">Date de transfert (ancien)</option>
+            <option value="modified-desc">
+              Dernière modification (récente)
+            </option>
+            <option value="modified-asc">
+              Dernière modification (ancienne)
+            </option>
+            <option value="downloaded-desc">
+              Dernier téléchargement (récent)
+            </option>
+            <option value="downloaded-asc">
+              Dernier téléchargement (ancien)
+            </option>
+          </select>
+        </div>
 
-      
-<div class="files-header">
-  <h2 id="folderTitle">Mes fichiers</h2>
+        <div id="fileList" class="file-list">
+          <p>Chargement des fichiers...</p>
+        </div>
+      </section>
+    </main>
 
-  <div class="folder-actions">
-    <button id="createFolderBtn" class="secondary">
-      + Nouveau dossier
-    </button>
+    <footer>MiniCloud © 2026</footer>
 
-    <button id="refreshBtn" class="secondary">
-      Actualiser
-    </button>
-  </div>
-</div>
-
-<div id="breadcrumbs" class="breadcrumbs"></div>
-
-
-      <div id="fileList" class="file-list">
-        <p>Chargement des fichiers...</p>
-      </div>
-
-    </section>
-  </main>
-
-  <footer>
-    MiniCloud © 2026
-  </footer>
-
-  <script src="js/supabase.js"></script>
-  <script src="js/app.js"></script>
-
-</body>
+    <script src="js/supabase.js"></script>
+    <script src="js/app.js"></script>
+  </body>
 </html>
