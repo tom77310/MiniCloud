@@ -1,0 +1,229 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #0f172a;
+  color: #f1f5f9;
+  font-family: Arial, sans-serif;
+  min-height: 100vh;
+}
+
+header {
+  height: 75px;
+  padding: 0 7%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #111827;
+  border-bottom: 1px solid #263449;
+}
+
+.logo {
+  font-size: 23px;
+  font-weight: bold;
+  color: #60a5fa;
+}
+
+main {
+  max-width: 1000px;
+  margin: 60px auto;
+  padding: 0 20px;
+}
+
+h1 {
+  font-size: 30px;
+  margin-bottom: 12px;
+}
+
+p {
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+button:hover {
+  background: #1d4ed8;
+}
+
+button.secondary {
+  background: #334155;
+}
+
+button.secondary:hover {
+  background: #475569;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Connexion */
+
+.login-card {
+  max-width: 420px;
+  margin: 80px auto;
+  background: #1e293b;
+  padding: 35px;
+  border-radius: 14px;
+  border: 1px solid #334155;
+}
+
+.login-card h1 {
+  font-size: 25px;
+}
+
+.login-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  margin-top: 25px;
+}
+
+input {
+  width: 100%;
+  padding: 13px;
+  background: #0f172a;
+  color: white;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  outline: none;
+}
+
+input:focus {
+  border-color: #3b82f6;
+}
+
+/* Accueil */
+
+.welcome {
+  margin-bottom: 35px;
+}
+
+.upload-zone {
+  background: #1e293b;
+  border: 2px dashed #475569;
+  border-radius: 14px;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.upload-icon {
+  font-size: 45px;
+  color: #60a5fa;
+  margin-bottom: 15px;
+}
+
+.upload-zone h2 {
+  margin-bottom: 10px;
+}
+
+.upload-zone button {
+  margin-top: 20px;
+}
+
+.files-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 40px 0 20px;
+}
+
+/* Liste des fichiers */
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-item {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: #1e293b;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+}
+
+.file-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-name {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.file-size {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: 5px;
+}
+
+.file-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.file-actions button {
+  padding: 9px 12px;
+}
+
+.delete-btn {
+  background: #991b1b;
+}
+
+.delete-btn:hover {
+  background: #b91c1c;
+}
+
+.message {
+  margin-top: 15px;
+  font-size: 14px;
+}
+
+footer {
+  text-align: center;
+  color: #64748b;
+  padding: 30px;
+  margin-top: 60px;
+}
+
+@media (max-width: 600px) {
+  main {
+    margin-top: 35px;
+  }
+
+  .login-card {
+    margin-top: 40px;
+    padding: 25px;
+  }
+
+  .file-item {
+    flex-wrap: wrap;
+  }
+
+  .file-actions {
+    width: 100%;
+  }
+
+  .file-actions button {
+    flex: 1;
+  }
+}

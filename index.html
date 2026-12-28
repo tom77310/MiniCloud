@@ -1,0 +1,72 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniCloud</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <header>
+    <div class="logo">☁ MiniCloud</div>
+    <button id="logoutBtn" class="secondary hidden">Déconnexion</button>
+  </header>
+
+  <main>
+    <!-- Connexion -->
+    <section id="loginSection" class="login-card">
+      <h1>Bienvenue sur MiniCloud</h1>
+      <p>Connecte-toi pour accéder à tes fichiers.</p>
+
+      <form id="loginForm">
+        <input type="email" id="email" placeholder="Adresse e-mail" required>
+        <input type="password" id="password" placeholder="Mot de passe" required>
+        <button type="submit">Se connecter</button>
+      </form>
+
+      <p id="loginMessage" class="message"></p>
+    </section>
+
+    <!-- Espace fichiers -->
+    <section id="cloudSection" class="hidden">
+
+      <div class="welcome">
+        <h1>Mes fichiers</h1>
+        <p>Retrouve tes documents depuis tous tes appareils.</p>
+      </div>
+
+      <div class="upload-zone">
+        <div class="upload-icon">☁</div>
+        <h2>Ajouter des fichiers</h2>
+        <p>Sélectionne les fichiers à envoyer sur ton cloud.</p>
+
+        <input type="file" id="fileInput" multiple hidden>
+        <button id="selectBtn">Choisir des fichiers</button>
+
+        <p id="uploadMessage" class="message"></p>
+      </div>
+
+      <div class="files-header">
+        <h2>Mes fichiers</h2>
+        <button id="refreshBtn" class="secondary">Actualiser</button>
+      </div>
+
+      <div id="fileList" class="file-list">
+        <p>Chargement des fichiers...</p>
+      </div>
+
+    </section>
+  </main>
+
+  <footer>
+    MiniCloud © 2026
+  </footer>
+
+  <script src="js/supabase.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>
