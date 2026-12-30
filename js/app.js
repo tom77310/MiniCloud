@@ -185,6 +185,15 @@ function sanitizeFileName(filename) {
     .replace(/_+/g, "_");
 }
 
+// RETIRER L'UUID DES NOMS AFFICHÉS ET TÉLÉCHARGÉS
+
+function getDisplayFileName(storageName) {
+  return storageName.replace(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i,
+    ""
+  );
+}
+
 // LISTAGE PAGINÉ
 
 async function listAll(path) {
@@ -425,7 +434,9 @@ async function renameFolder(oldName) {
     alert("Erreur de renommage : " + error.message);
   }
 }
+
 // RENOMMER UN FICHIER
+
 async function renameFile(path, oldName) {
   let newName = prompt("Nouveau nom du fichier :", oldName);
 
@@ -443,10 +454,7 @@ async function renameFile(path, oldName) {
     ? oldName.slice(oldName.lastIndexOf("."))
     : "";
 
-  if (
-    oldExtension &&
-    !newName.includes(".")
-  ) {
+  if (oldExtension && !newName.includes(".")) {
     newName += oldExtension;
   }
 
@@ -461,7 +469,7 @@ async function renameFile(path, oldName) {
     const existing = siblings.some(item => {
       if (item.name === path.split("/").pop()) return false;
 
-      const displayName = item.name.replace(/^[0-9a-f-]{36}-/i, "");
+      const displayName = getDisplayFileName(item.name);
       return displayName.toLowerCase() === newName.toLowerCase();
     });
 
@@ -629,6 +637,7 @@ async function moveItems(items) {
     for (let i = 0; i < oldPaths.length; i += 100) {
       const batch = oldPaths.slice(i, i + 100);
       const { error } = await client.storage.from(BUCKET).remove(batch);
+
       if (error) {
         alert("Les copies ont été créées, mais certains fichiers d'origine n'ont pas pu être supprimés. Vérifie les deux emplacements avant de recommencer.");
         return;
@@ -656,9 +665,9 @@ function updateSelectionUI() {
   selectionCount.textContent =
     `${count} élément${count > 1 ? "s" : ""} sélectionné${count > 1 ? "s" : ""}`;
 
-bulkDownloadBtn.disabled = count === 0;
-bulkMoveBtn.disabled = count === 0;
-bulkDeleteBtn.disabled = count === 0;
+  bulkDownloadBtn.disabled = count === 0;
+  bulkMoveBtn.disabled = count === 0;
+  bulkDeleteBtn.disabled = count === 0;
 
   const checkboxes = fileList.querySelectorAll(".item-checkbox");
   const checked = [...checkboxes].filter(input => input.checked).length;
@@ -791,9 +800,11 @@ function getFileType(filename) {
 function formatSize(bytes) {
   if (bytes < 1024) return bytes + " o";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
+
   if (bytes < 1024 * 1024 * 1024) {
     return (bytes / (1024 * 1024)).toFixed(1) + " Mo";
   }
+
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " Go";
 }
 
@@ -817,7 +828,7 @@ function createCheckbox(item) {
 
 function createFileElement(file) {
   const path = `${getCurrentPath()}/${file.name}`;
-  const displayName = file.name.replace(/^[0-9a-f-]{36}-/i, "");
+  const displayName = getDisplayFileName(file.name);
   const [label, type] = getFileType(displayName);
   const dates = getFileDates(file, path);
 
@@ -881,19 +892,20 @@ function createFileElement(file) {
   moveBtn.addEventListener("click", () => {
     moveItems([{ kind: "file", path, name: file.name }]);
   });
+
   const renameBtn = document.createElement("button");
-renameBtn.textContent = "Renommer";
-renameBtn.className = "secondary";
-renameBtn.addEventListener("click", () => {
-  renameFile(path, displayName);
-});
+  renameBtn.textContent = "Renommer";
+  renameBtn.className = "secondary";
+  renameBtn.addEventListener("click", () => {
+    renameFile(path, displayName);
+  });
 
   const deleteBtn = document.createElement("button");
   deleteBtn.textContent = "Supprimer";
   deleteBtn.className = "delete-btn";
   deleteBtn.addEventListener("click", () => deleteFile(path));
 
-actions.append(downloadBtn, renameBtn, moveBtn, deleteBtn);
+  actions.append(downloadBtn, renameBtn, moveBtn, deleteBtn);
   item.append(selection, icon, info, datesBox, actions);
 
   return item;
@@ -976,8 +988,9 @@ function sortItems(folders, files) {
     let valueB;
 
     if (field === "name") {
-      valueA = a.name.replace(/^[0-9a-f-]{36}-/i, "").toLowerCase();
-      valueB = b.name.replace(/^[0-9a-f-]{36}-/i, "").toLowerCase();
+      valueA = getDisplayFileName(a.name).toLowerCase();
+      valueB = getDisplayFileName(b.name).toLowerCase();
+
       return valueA.localeCompare(valueB, "fr") * multiplier;
     }
 
@@ -1095,7 +1108,7 @@ fileInput.addEventListener("change", async () => {
   await loadFiles();
 });
 
-// TÉLÉCHARGEMENT
+// TÉLÉCHARGEMENT INDIVIDUEL
 
 async function downloadFile(path, filename) {
   const { data, error } = await client.storage
@@ -1120,7 +1133,8 @@ async function downloadFile(path, filename) {
   const link = document.createElement("a");
 
   link.href = url;
-  link.download = filename;
+  link.download = getDisplayFileName(filename);
+
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -1129,6 +1143,7 @@ async function downloadFile(path, filename) {
 
   await loadFiles();
 }
+
 // TÉLÉCHARGEMENT MULTIPLE EN ZIP
 
 async function downloadSelectedZip() {
@@ -1152,7 +1167,7 @@ async function downloadSelectedZip() {
       if (item.kind === "file") {
         filesToDownload.push({
           path: item.path,
-          zipName: item.name.replace(/^[0-9a-f-]{36}-/i, "")
+          zipName: getDisplayFileName(item.name)
         });
 
       } else {
@@ -1163,10 +1178,16 @@ async function downloadSelectedZip() {
           if (path.split("/").pop() === ".keep") continue;
 
           const relativePath = path.slice(item.path.length + 1);
+          const pathParts = relativePath.split("/");
+
+          // Retirer l'UUID du nom du fichier, sans modifier les dossiers.
+          pathParts[pathParts.length - 1] = getDisplayFileName(
+            pathParts[pathParts.length - 1]
+          );
 
           filesToDownload.push({
             path,
-            zipName: `${item.name}/${relativePath}`
+            zipName: `${item.name}/${pathParts.join("/")}`
           });
         }
       }
