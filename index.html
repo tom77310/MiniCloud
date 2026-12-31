@@ -19,18 +19,8 @@
         <h1>Bienvenue sur MiniCloud</h1>
         <p>Connecte-toi pour accéder à tes fichiers.</p>
         <form id="loginForm">
-          <input
-            type="email"
-            id="email"
-            placeholder="Adresse e-mail"
-            required
-          />
-          <input
-            type="password"
-            id="password"
-            placeholder="Mot de passe"
-            required
-          />
+          <input type="email" id="email" placeholder="Adresse e-mail" required />
+          <input type="password" id="password" placeholder="Mot de passe" required />
           <button type="submit">Se connecter</button>
         </form>
         <p id="loginMessage" class="message"></p>
@@ -54,9 +44,7 @@
         <div class="files-header">
           <h2 id="folderTitle">Mes fichiers</h2>
           <div class="folder-actions">
-            <button id="createFolderBtn" class="secondary">
-              + Nouveau dossier
-            </button>
+            <button id="createFolderBtn" class="secondary">+ Nouveau dossier</button>
             <button id="refreshBtn" class="secondary">Actualiser</button>
           </div>
         </div>
@@ -75,12 +63,8 @@
             <button id="bulkDownloadBtn" class="secondary" disabled>
               Télécharger la sélection (ZIP)
             </button>
-            <button id="bulkMoveBtn" class="secondary" disabled>
-              Déplacer
-            </button>
-            <button id="bulkDeleteBtn" class="delete-btn" disabled>
-              Supprimer
-            </button>
+            <button id="bulkMoveBtn" class="secondary" disabled>Déplacer</button>
+            <button id="bulkDeleteBtn" class="delete-btn" disabled>Supprimer</button>
           </div>
         </div>
 
@@ -91,18 +75,10 @@
             <option value="name-desc">Nom (Z → A)</option>
             <option value="uploaded-desc">Date de transfert (récent)</option>
             <option value="uploaded-asc">Date de transfert (ancien)</option>
-            <option value="modified-desc">
-              Dernière modification (récente)
-            </option>
-            <option value="modified-asc">
-              Dernière modification (ancienne)
-            </option>
-            <option value="downloaded-desc">
-              Dernier téléchargement (récent)
-            </option>
-            <option value="downloaded-asc">
-              Dernier téléchargement (ancien)
-            </option>
+            <option value="modified-desc">Dernière modification (récente)</option>
+            <option value="modified-asc">Dernière modification (ancienne)</option>
+            <option value="downloaded-desc">Dernier téléchargement (récent)</option>
+            <option value="downloaded-asc">Dernier téléchargement (ancien)</option>
           </select>
         </div>
 
@@ -111,6 +87,32 @@
         </div>
       </section>
     </main>
+
+    <!-- Boîte de dialogue de déplacement -->
+    <div id="moveModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="moveModalTitle">
+      <div class="modal-card">
+        <h2 id="moveModalTitle">Déplacer les éléments</h2>
+        <p>Indique le nom du dossier dans lequel tu souhaites déplacer la sélection.</p>
+
+        <form id="moveForm">
+          <label for="moveDestination">Dossier de destination</label>
+          <input
+            type="text"
+            id="moveDestination"
+            placeholder="Ex. : Documents ou Documents/Formation"
+            autocomplete="off"
+          />
+          <select id="moveDestinationChoice" class="hidden" aria-label="Choisir le dossier de destination"></select>
+          <p class="modal-help">Tu peux saisir uniquement le nom du dossier, où qu’il se trouve. Si plusieurs dossiers portent ce nom, tu pourras choisir le bon dans la liste. Pour déplacer à la racine, saisis « Mes fichiers » ou laisse le champ vide.</p>
+          <p id="moveModalMessage" class="message" aria-live="polite"></p>
+
+          <div class="modal-actions">
+            <button type="button" id="moveCancelBtn" class="secondary">Annuler</button>
+            <button type="submit">Déplacer</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <footer>MiniCloud © 2026</footer>
 

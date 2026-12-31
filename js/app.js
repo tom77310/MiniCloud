@@ -22,6 +22,15 @@ const bulkMoveBtn = document.getElementById("bulkMoveBtn");
 const bulkDeleteBtn = document.getElementById("bulkDeleteBtn");
 const bulkDownloadBtn = document.getElementById("bulkDownloadBtn");
 const sortSelect = document.getElementById("sortSelect");
+const moveModal = document.getElementById("moveModal");
+const moveForm = document.getElementById("moveForm");
+const moveDestinationInput = document.getElementById("moveDestination");
+const moveDestinationChoice = document.getElementById("moveDestinationChoice");
+const moveModalMessage = document.getElementById("moveModalMessage");
+const moveCancelBtn = document.getElementById("moveCancelBtn");
+
+let pendingMoveItems = [];
+
 
 bulkDownloadBtn.addEventListener("click", downloadSelectedZip);
 
@@ -529,59 +538,136 @@ async function deleteFolder(name) {
   }
 }
 
-// DESTINATION
+// DÉPLACEMENT : BOÎTE DE DIALOGUE ET DESTINATION
 
-async function chooseDestination(excludedPaths = []) {
-  try {
-    const folders = await getAllFolders();
-
-    const available = folders.filter(path =>
-      !excludedPaths.some(excluded =>
-        path === excluded || path.startsWith(excluded + "/")
-      )
-    );
-
-    const options = ["0 - Mes fichiers"];
-
-    available.forEach((path, index) => {
-      const relativePath = path.slice(currentUser.id.length + 1);
-      options.push(`${index + 1} - ${relativePath}`);
-    });
-
-    const answer = prompt(
-      "Choisis le dossier de destination en indiquant son numéro :\n\n" +
-      options.join("\n")
-    );
-
-    if (answer === null) return null;
-
-    const index = Number(answer);
-
-    if (!Number.isInteger(index) || index < 0 || index >= options.length) {
-      alert("Destination invalide.");
-      return null;
-    }
-
-    return index === 0 ? currentUser.id : available[index - 1];
-
-  } catch (error) {
-    alert("Impossible de récupérer les dossiers : " + error.message);
-    return null;
-  }
+function showMoveDialog(items) {
+  pendingMoveItems = items;
+  moveDestinationInput.value = "";
+  moveDestinationChoice.innerHTML = "";
+  moveDestinationChoice.classList.add("hidden");
+  moveModalMessage.textContent =
+    "Saisis simplement le nom du dossier, même s’il se trouve dans un sous-dossier.";
+  moveModal.classList.remove("hidden");
+  moveDestinationInput.focus();
 }
 
-// DÉPLACEMENT D'UN OU PLUSIEURS ÉLÉMENTS
+function closeMoveDialog() {
+  moveModal.classList.add("hidden");
+  pendingMoveItems = [];
+  moveForm.reset();
+  moveDestinationChoice.innerHTML = "";
+  moveDestinationChoice.classList.add("hidden");
+}
+
+async function resolveDestination(folderInput, excludedPaths = []) {
+  const value = folderInput.trim().replace(/^\/+|\/+$/g, "");
+
+  // Une saisie vide, "/" ou "Mes fichiers" désigne la racine.
+  if (!value || value.toLowerCase() === "mes fichiers") {
+    return currentUser.id;
+  }
+
+  const folders = await getAllFolders();
+  const relativePath = value.replace(/\\/g, "/");
+  const exactPath = `${currentUser.id}/${relativePath}`;
+
+  let destination = null;
+
+  // Priorité au chemin relatif exact depuis la racine du cloud.
+  if (folders.includes(exactPath)) {
+    destination = exactPath;
+  } else {
+    // Accepte aussi le nom simple d'un dossier s'il est unique.
+    const matches = folders.filter(path =>
+      path.split("/").pop().toLowerCase() === relativePath.toLowerCase()
+    );
+
+    if (matches.length === 1) {
+      destination = matches[0];
+    } else if (matches.length > 1) {
+      const error = new Error("Plusieurs dossiers portent ce nom. Choisis la bonne destination dans la liste ci-dessous.");
+      error.matches = matches;
+      throw error;
+    }
+  }
+
+  if (!destination) {
+    throw new Error(
+      "Ce dossier n'existe pas. Vérifie son nom ou indique son chemin depuis Mes fichiers."
+    );
+  }
+
+  if (excludedPaths.some(path =>
+    destination === path || destination.startsWith(path + "/")
+  )) {
+    throw new Error(
+      "Impossible de déplacer un dossier dans lui-même ou dans l'un de ses sous-dossiers."
+    );
+  }
+
+  return destination;
+}
 
 async function moveItems(items) {
   if (!items.length) return;
+  showMoveDialog(items);
+}
 
+moveCancelBtn.addEventListener("click", closeMoveDialog);
+
+moveDestinationInput.addEventListener("input", () => {
+  moveDestinationChoice.innerHTML = "";
+  moveDestinationChoice.classList.add("hidden");
+});
+
+moveModal.addEventListener("click", event => {
+  if (event.target === moveModal) closeMoveDialog();
+});
+
+moveForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  if (!pendingMoveItems.length) return;
+
+  const items = [...pendingMoveItems];
   const folderPaths = items
     .filter(item => item.kind === "folder")
     .map(item => item.path);
 
-  const destination = await chooseDestination(folderPaths);
-  if (!destination) return;
+  const destinationValue = moveDestinationChoice.classList.contains("hidden")
+    ? moveDestinationInput.value
+    : moveDestinationChoice.value;
 
+  moveModalMessage.textContent = "Vérification du dossier de destination...";
+  moveForm.querySelector('button[type="submit"]').disabled = true;
+
+  try {
+    const destination = await resolveDestination(destinationValue, folderPaths);
+    closeMoveDialog();
+    await performMoveItems(items, destination);
+  } catch (error) {
+    moveModalMessage.textContent = error.message;
+
+    if (error.matches && error.matches.length) {
+      moveDestinationChoice.innerHTML = "";
+
+      for (const path of error.matches) {
+        const option = document.createElement("option");
+        option.value = path;
+        option.textContent = path.slice(currentUser.id.length + 1);
+        moveDestinationChoice.appendChild(option);
+      }
+
+      moveDestinationChoice.classList.remove("hidden");
+      moveDestinationChoice.focus();
+    }
+  } finally {
+    const submitButton = moveForm.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = false;
+  }
+});
+
+async function performMoveItems(items, destination) {
   const transfers = [];
 
   try {
@@ -613,6 +699,26 @@ async function moveItems(items) {
     if (new Set(newPaths).size !== newPaths.length) {
       alert("Plusieurs éléments ont le même nom à destination.");
       return;
+    }
+
+    // Vérifier qu'aucun fichier de destination n'existe déjà.
+    const destinationObjects = await collectObjects(destination);
+    const existingPaths = new Set(destinationObjects);
+
+    if (newPaths.some(path => existingPaths.has(path))) {
+      alert("Un fichier portant déjà le même nom existe dans le dossier de destination.");
+      return;
+    }
+
+    // Vérifier également les dossiers de destination déjà présents.
+    for (const item of items) {
+      if (item.kind !== "folder") continue;
+      const targetFolder = `${destination}/${item.name}`;
+      const allFolders = await getAllFolders();
+      if (allFolders.includes(targetFolder)) {
+        alert(`Un dossier nommé "${item.name}" existe déjà dans la destination.`);
+        return;
+      }
     }
 
     const copied = [];
